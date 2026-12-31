@@ -7,7 +7,7 @@ firebase.initializeApp({
 });
 const $=id=>document.getElementById(id), c=$('c'), x=c.getContext('2d');
 const HORA=firebase.database.ServerValue.TIMESTAMP;
-const DEFECTO={armada:true,seg:6,sen:7,msg:'Atención. Usted está siendo grabado.',consirena:true,antirrobo:false,franjas:[{d:'22:00',h:'06:00'}]};
+const DEFECTO={armada:true,seg:6,sen:7,msg:'Atención. Usted está siendo grabado.',consirena:true,antirrobo:false,personas:true,apagar:5,franjas:[{d:'22:00',h:'06:00'}]};
 let raiz, cfg={...DEFECTO}, rol=null, desfase=0, estadoRemoto=null;
 const guardado=k=>{try{return localStorage[k]}catch(e){return null}};
 const guardar=(k,v)=>{try{localStorage[k]=v}catch(e){}};
@@ -36,7 +36,7 @@ $('salir').onclick=()=>firebase.auth().signOut();
 function abrir(){
   $('app').hidden=false;
   const cam=rol==='camara';
-  c.hidden=!cam; $('iniciar').hidden=!cam;
+  c.hidden=!cam; $('iniciar').hidden=!cam; $('hablar').hidden=cam;
   $('estado').textContent=cam?'Tocá "Iniciar cámara" y dibujá la zona':'Buscando la cámara...';
   firebase.database().ref('.info/serverTimeOffset').on('value',s=>desfase=s.val()||0);
   raiz.child('config').on('value',s=>{
@@ -51,7 +51,8 @@ function abrir(){
     $('fotos').textContent='';
     s.forEach(n=>{
       const e=n.val(), d=document.createElement('div'), p=document.createElement('p'), i=document.createElement('img');
-      p.textContent=new Date(e.ts).toLocaleString('es-AR')+' · '+e.motivo; i.src=e.foto; d.append(p,i); $('fotos').prepend(d);
+      p.textContent=new Date(e.ts).toLocaleString('es-AR')+' · '+e.motivo; d.append(p);
+      Object.values(e.fotos||{a:e.foto}).forEach(f=>{const i=document.createElement('img'); i.src=f; d.append(i)}); $('fotos').prepend(d);
     });
   },aviso);
   if(!cam){
@@ -68,8 +69,8 @@ function pintarPanel(){
 // ---------- ajustes (se comparten entre dispositivos) ----------
 function mostrar(){
   $('armar').textContent=cfg.armada?'Pausar vigilancia':'Activar vigilancia';
-  ['seg','sen','msg'].forEach(k=>{if(document.activeElement!==$(k))$(k).value=cfg[k]});
-  $('vseg').textContent=cfg.seg; $('vsen').textContent=cfg.sen;
+  ['seg','sen','apagar','msg'].forEach(k=>{if(document.activeElement!==$(k))$(k).value=cfg[k]});
+  $('vseg').textContent=cfg.seg; $('vsen').textContent=cfg.sen; $('vapagar').textContent=cfg.apagar; $('personas').checked=cfg.personas;
   $('consirena').checked=cfg.consirena; $('antirrobo').checked=cfg.antirrobo;
   $('franjas').textContent='';
   cfg.franjas.forEach((f,i)=>{
@@ -78,9 +79,9 @@ function mostrar(){
   });
 }
 $('armar').onclick=()=>cambiar({armada:!cfg.armada});
-['seg','sen'].forEach(k=>{$(k).oninput=()=>$('v'+k).textContent=$(k).value;$(k).onchange=()=>cambiar({[k]:+$(k).value})});
+['seg','sen','apagar'].forEach(k=>{$(k).oninput=()=>$('v'+k).textContent=$(k).value;$(k).onchange=()=>cambiar({[k]:+$(k).value})});
 $('msg').onchange=()=>cambiar({msg:$('msg').value});
-['consirena','antirrobo'].forEach(k=>$(k).onchange=()=>cambiar({[k]:$(k).checked}));
+['consirena','antirrobo','personas'].forEach(k=>$(k).onchange=()=>cambiar({[k]:$(k).checked}));
 $('agregar').onclick=()=>{const d=$('hd').value,h=$('hh').value;if(d&&h&&d!==h)cambiar({franjas:[...cfg.franjas,{d,h}]})};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(o=>o.classList.toggle('act',o===b));
@@ -89,6 +90,13 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 const orden=tipo=>raiz.child('comando').set({tipo,ts:HORA}).catch(aviso);
 $('parar').onclick=()=>rol==='camara'?parar():orden('parar');
 $('probar').onclick=()=>rol==='camara'?probar():orden('probar');
+function mandarVoz(texto){
+  if(!texto)return;
+  if(!estadoRemoto||servidor()-estadoRemoto.ts>30000)return $('enviado').textContent='La cámara está desconectada.';
+  raiz.child('comando').set({tipo:'decir',texto,ts:HORA}).then(()=>$('enviado').textContent='Enviado: '+texto).catch(aviso);
+}
+$('enviar').onclick=()=>{mandarVoz($('decir').value.trim());$('decir').value=''};
+document.querySelectorAll('.rapida').forEach(b=>b.onclick=()=>mandarVoz(b.textContent));
 setInterval(()=>$('reloj').textContent=new Date().toTimeString().slice(0,8),1000);
 
 // ---------- alarma ----------
@@ -128,6 +136,13 @@ function callar(){
   if(window.speechSynthesis)speechSynthesis.cancel();
   if(osc){try{osc.stop()}catch(e){}osc=null}
   ultima=Date.now(); publicar();
+}
+function decir(texto){
+  if(!activo||!window.speechSynthesis)return;
+  if(sonando)callar();
+  pausa=Date.now()+10000; // que la alarma no tape el mensaje
+  const u=new SpeechSynthesisUtterance(String(texto).slice(0,150)); u.lang='es-AR'; u.rate=.9;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 function parar(){callar();pausa=Date.now()+20000;acum=0;armarEn=Date.now()+20000;base=null}
 function probar(){if(!activo)return; probando=true; sirena()}
@@ -171,22 +186,56 @@ function medir(){
   previo=gris;
   return total?cambio*100/total:0;
 }
-function ciclo(){
-  const pct=medir(), ahora=Date.now(), dt=antes?Math.min(ahora-antes,1000)/1000:0; antes=ahora;
-  const activa=cfg.armada&&enHorario(), espera=ahora<pausa;
-  nivel=activa&&!espera&&pct>=11-cfg.sen;
-  if(nivel){acum+=dt;visto=ahora}else if(ahora-visto>2000||!activa)acum=0;
+let modelo=null, detector='';
+const grande=document.createElement('canvas'); grande.width=640; grande.height=480;
+async function cargarDetector(){
+  try{detector=' · cargando detector'; modelo=await cocoSsd.load({base:'lite_mobilenet_v2'}); detector=''}
+  catch(e){detector=' · sin detector: uso movimiento'}
+}
+async function hayPersona(){
+  grande.getContext('2d').drawImage(video,0,0,640,480);
+  const zx=zona.x*640/c.width, zy=zona.y*480/c.height, zw=zona.w*640/c.width, zh=zona.h*480/c.height;
+  return (await modelo.detect(grande,10,.45)).some(d=>{
+    if(d.class!=='person')return false;
+    const [bx,by,bw,bh]=d.bbox;
+    const w=Math.max(0,Math.min(bx+bw,zx+zw)-Math.max(bx,zx)), h=Math.max(0,Math.min(by+bh,zy+zh)-Math.max(by,zy));
+    return w*h>.25*Math.min(bw*bh,zw*zh);
+  });
+}
+async function ciclo(){
+ try{
+  const pct=medir(), activa=cfg.armada&&enHorario(), espera=Date.now()<pausa;
+  const mueve=activa&&!espera&&pct>=11-cfg.sen;
+  const porPersona=cfg.personas&&modelo;
+  let presente=mueve;
+  if(porPersona){
+    // el detector solo trabaja si algo se movió, ya había alguien o está sonando
+    presente=activa&&!espera&&(mueve||sonando||Date.now()-visto<5000)&&await hayPersona();
+  }
+  const ahora=Date.now(), dt=antes?Math.min(ahora-antes,2000)/1000:0; antes=ahora;
+  nivel=presente;
+  if(presente){acum+=dt;visto=ahora}else if(ahora-visto>2000||!activa)acum=0;
+  if(sonando&&!robando&&!probando&&ahora-visto>cfg.apagar*1000){callar();acum=0}
   texto=sonando?'ALARMA SONANDO':!cfg.armada?'Vigilancia pausada':!activa?'Fuera de horario':espera?'En pausa...':'Vigilando';
-  $('estado').textContent=texto+(activa&&!espera&&!sonando?' · '+pct.toFixed(0)+'% · '+acum.toFixed(0)+' de '+cfg.seg+' s':'');
-  if(nivel&&!sonando&&acum>=cfg.seg&&ahora-ultima>10000){sirena();evento('movimiento en la zona');acum=0}
+  $('estado').textContent=texto+(activa&&!espera&&!sonando?' · '+(porPersona?(presente?'persona':'sin personas'):pct.toFixed(0)+'%')+' · '+acum.toFixed(0)+' de '+cfg.seg+' s':'')+detector;
+  if(presente&&!sonando&&acum>=cfg.seg&&ahora-ultima>10000){
+    visto=ahora; sirena(); evento(porPersona?'persona en la zona':'movimiento en la zona'); acum=0;
+  }
   document.body.classList.toggle('alerta',sonando);
+ }catch(e){aviso(e)}
   setTimeout(ciclo,250);
 }
-function evento(motivo){
+// secuencia de 3 fotos; cada una se sube apenas se saca
+function foto(){
   const f=document.createElement('canvas'); f.width=480; f.height=Math.round(480*c.height/c.width);
   f.getContext('2d').drawImage(video,0,0,f.width,f.height);
-  const lista=raiz.child('eventos');
-  lista.push({ts:HORA,motivo,foto:f.toDataURL('image/jpeg',.6)}).then(()=>lista.once('value')).then(s=>{
+  return f.toDataURL('image/jpeg',.6);
+}
+function evento(motivo){
+  const lista=raiz.child('eventos'), nuevo=lista.push();
+  nuevo.set({ts:HORA,motivo,fotos:{a:foto()}}).catch(aviso);
+  ['b','c'].forEach((k,i)=>setTimeout(()=>nuevo.child('fotos/'+k).set(foto()).catch(aviso),2000*(i+1)));
+  lista.once('value').then(s=>{
     const claves=[]; s.forEach(n=>{claves.push(n.key)});
     claves.slice(0,-30).forEach(k=>lista.child(k).remove());
   }).catch(aviso);
@@ -220,12 +269,12 @@ $('iniciar').onclick=async()=>{
     if(zona.x+zona.w>c.width||zona.y+zona.h>c.height)zona={x:c.width/4,y:c.height/3,w:c.width/2,h:c.height/2};
     await audio.resume();
     activo=true; armarEn=Date.now()+20000; $('iniciar').textContent='Cámara encendida';
-    pantalla(); dibujar(); ciclo(); publicar(); setInterval(publicar,5000);
+    pantalla(); dibujar(); cargarDetector(); ciclo(); publicar(); setInterval(publicar,5000);
     // órdenes del control remoto: se ignoran las anteriores al arranque
     const desde=servidor();
     raiz.child('comando').on('value',s=>{
       const o=s.val(); if(!o||o.ts<desde)return;
-      if(o.tipo==='parar')parar(); if(o.tipo==='probar')probar();
+      if(o.tipo==='parar')parar(); if(o.tipo==='probar')probar(); if(o.tipo==='decir')decir(o.texto);
     },aviso);
   }catch(e){aviso(e);$('iniciar').disabled=false}
 };
