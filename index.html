@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icono.png">
+<title>Guardia</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0 auto;max-width:640px;padding:14px 14px 90px;background:#0b1220;color:#e8eefc;font-family:system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+h1{font-size:20px;margin:0}#reloj{font-size:20px;color:#8ea0c4}
+canvas{display:block;width:100%;aspect-ratio:4/3;touch-action:none;background:#000;border-radius:16px;border:2px solid #24304a}
+#estado{margin:10px 0;padding:14px;border-radius:12px;background:#151f33;text-align:center}
+.card{background:#151f33;border-radius:16px;padding:14px;margin:10px 0}
+button{width:100%;padding:15px;margin:6px 0;font-size:16px;font-weight:600;border:0;border-radius:12px;background:#2f6bff;color:#fff}
+button:disabled{opacity:.5}.gris{background:#26334f}
+#parar{display:none;background:#e5383b;font-size:22px;padding:22px}
+.alerta #parar{display:block}.alerta canvas{border-color:#e5383b}.alerta #estado{background:#7a1417}
+label{display:block;margin:10px 0}input[type=range]{width:100%}
+input:not([type=range]):not([type=checkbox]){background:#0b1220;color:#fff;border:1px solid #2c3a5a;border-radius:10px;padding:11px;font-size:16px}
+.ancho{width:100%;margin:5px 0}
+#fotos img{width:100%;border-radius:12px}#fotos:empty:after{content:"Todavía no hay eventos";color:#8ea0c4}
+section.tab{display:none}section.tab.ver{display:block}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#111a2c;padding:6px;gap:4px}
+nav button{margin:0;padding:12px 2px;font-size:14px;background:none;color:#8ea0c4}
+nav button.act{background:#26334f;color:#fff}
+</style></head><body>
+<header><h1>🛡️ Guardia</h1><div id="reloj"></div></header>
+
+<form id="login" class="card" hidden>
+<input id="mail" class="ancho" type="email" placeholder="Correo" autocomplete="username" required>
+<input id="clave" class="ancho" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+<button>Entrar</button><div id="error"></div>
+</form>
+
+<div id="elegir" class="card" hidden>
+<p>¿Qué es este dispositivo?</p>
+<button data-rol="camara">📷 Es la cámara</button>
+<button data-rol="panel" class="gris">📱 Es mi control remoto</button>
+</div>
+
+<main id="app" hidden>
+<canvas id="c" width="640" height="480"></canvas>
+<div id="estado"></div>
+<button id="parar">PARAR ALARMA</button>
+<section id="inicio" class="tab ver">
+<button id="iniciar">Iniciar cámara</button>
+<button id="armar" class="gris"></button>
+</section>
+<section id="horarios" class="tab"><div class="card">
+<p>Funciona en estos horarios (sin horarios = siempre):</p>
+<div id="franjas"></div>
+<input id="hd" type="time" value="22:00"> a <input id="hh" type="time" value="06:00">
+<button id="agregar">Agregar horario</button></div></section>
+<section id="ajustes" class="tab"><div class="card">
+<label>Segundos antes de sonar: <b id="vseg"></b><input id="seg" type="range" min="1" max="30"></label>
+<label>Sensibilidad: <b id="vsen"></b><input id="sen" type="range" min="1" max="10"></label>
+<label>Mensaje de voz:<input id="msg" class="ancho" maxlength="150"></label>
+<label><input id="consirena" type="checkbox"> Sirena después de la voz</label>
+<label><input id="antirrobo" type="checkbox"> Antirrobo (si mueven o desenchufan la cámara)</label>
+<button id="probar" class="gris">Probar alarma</button>
+<button id="rol" class="gris">Cambiar tipo de dispositivo</button>
+<button id="salir" class="gris">Cerrar sesión</button></div></section>
+<section id="eventos" class="tab"><div class="card"><div id="fotos"></div></div></section>
+<nav><button data-t="inicio" class="act">Inicio</button><button data-t="horarios">Horarios</button><button data-t="ajustes">Ajustes</button><button data-t="eventos">Eventos</button></nav>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
+<script src="app.js"></script>
+</body></html>
